@@ -28,7 +28,7 @@ export default function Home() {
   const fetchOffers = async () => {
     setLoading(true);
     try {
-      let url = `https://onrender.com/offers?min_insole=${minInsole}&max_price=${maxPrice}`;
+      let url = `https://orbisys-api.onrender.com/offers?min_insole=${minInsole}&max_price=${maxPrice}`;
       if (widthFilter !== "ALL") {
         url += `&width_type=${encodeURIComponent(widthFilter)}`;
       }
@@ -49,7 +49,7 @@ export default function Home() {
     e.preventDefault();
     setAlertStatus("Zapisywanie alertu...");
     try {
-      const res = await fetch("https://onrender.com", {
+      const res = await fetch("https://orbisys-api.onrender.com/alerts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
