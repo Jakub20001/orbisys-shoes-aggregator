@@ -28,7 +28,7 @@ export default function Home() {
   const fetchOffers = async () => {
     setLoading(true);
     try {
-      let url = `http://127.0.0.1:8000/offers?min_insole=${minInsole}&max_price=${maxPrice}`;
+      let url = `https://onrender.com/offers?min_insole=${minInsole}&max_price=${maxPrice}`;
       if (widthFilter !== "ALL") {
         url += `&width_type=${encodeURIComponent(widthFilter)}`;
       }
@@ -49,7 +49,7 @@ export default function Home() {
     e.preventDefault();
     setAlertStatus("Zapisywanie alertu...");
     try {
-      const res = await fetch("http://127.0.0.1:8000/alerts", {
+      const res = await fetch("https://onrender.com", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
