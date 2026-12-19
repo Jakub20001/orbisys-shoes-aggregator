@@ -1,6 +1,5 @@
-import os 
-import psycopg2 
-
+import os
+import psycopg2
 from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,12 +18,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 def get_db_connection():
     return psycopg2.connect(DATABASE_URL)
-
 
 class ShoeOffer(BaseModel):
     brand: str
@@ -42,56 +39,58 @@ class PriceAlert(BaseModel):
     max_price_pln: float
 
 def init_db():
+    if not DATABASE_URL:
+        return
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS offers_v3 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         brand TEXT NOT NULL,
         model TEXT NOT NULL,
         eu_size INTEGER NOT NULL,
         insole_cm REAL NOT NULL,
         width_type TEXT DEFAULT 'Standard',
         price_pln REAL NOT NULL,
-        affiliate_url TEXT NOT NULL,
+        affiliate_url TEXT UNIQUE NOT NULL,
         image_url TEXT DEFAULT ''
     )
     """)
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS alerts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         user_email TEXT NOT NULL,
         target_insole_cm REAL NOT NULL,
         max_price_pln REAL NOT NULL
     )
     """)
     conn.commit()
+    cursor.close()
     conn.close()
 
 init_db()
 
 @app.get("/")
 def health_check():
-    return {"system": "Orbisys Aggregator", "status": "online", "version": "2.0.0"}
+    return {"system": "Orbisys Aggregator", "status": "online", "version": "2.0.0", "db": "PostgreSQL"}
 
 @app.post("/offers")
-def add_offer(offer: ShoeOffer): # type: ignore
+def add_offer(offer: ShoeOffer):
     if offer.price_pln <= 0:
         return {"message": "Odrzucono ofertę z ceną 0 zł"}
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    # Sprawdzamy, czy ten link produktu już jest w bazie (ochrona przed duplikatami)
     cursor.execute("SELECT id FROM offers_v3 WHERE affiliate_url = %s", (offer.affiliate_url,))
     existing = cursor.fetchone()
     
     if existing:
-        # Aktualizujemy tylko cenę i rozmiar, zamiast tworzyć duplikat
         cursor.execute(
             "UPDATE offers_v3 SET price_pln = %s, eu_size = %s, insole_cm = %s WHERE id = %s",
             (offer.price_pln, offer.eu_size, offer.insole_cm, existing[0])
         )
         conn.commit()
+        cursor.close()
         conn.close()
         return {"message": "Zaktualizowano istniejącą ofertę", "offer": offer} # type: ignore
 
@@ -101,6 +100,7 @@ def add_offer(offer: ShoeOffer): # type: ignore
         (offer.brand, offer.model, offer.eu_size, offer.insole_cm, offer.width_type, offer.price_pln, offer.affiliate_url, offer.image_url)
     )
     conn.commit()
+    cursor.close()
     conn.close()
     return {"message": "Oferta dodana pomyślnie", "offer": offer} # type: ignore
 
@@ -126,6 +126,7 @@ def get_offers( # type: ignore
         
     cursor.execute(query, params)
     rows = cursor.fetchall()
+    cursor.close()
     conn.close()
     
     offers = [
@@ -147,10 +148,10 @@ def create_alert(alert: PriceAlert):
         (alert.user_email, alert.target_insole_cm, alert.max_price_pln)
     )
     conn.commit()
+    cursor.close()
     conn.close()
     return {"message": f"Alert zapisany dla {alert.user_email}!"}
 
-# Jednorazowe usunięcie duplikatów, które już są w bazie
 @app.delete("/offers/deduplicate")
 def deduplicate_offers():
     conn = get_db_connection()
@@ -163,5 +164,6 @@ def deduplicate_offers():
     """)
     deleted = cursor.rowcount
     conn.commit()
+    cursor.close()
     conn.close()
     return {"message": f"Usunięto {deleted} zduplikowanych ofert."}
