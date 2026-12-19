@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 app = FastAPI(
     title="Orbisys Shoes Aggregator API",
-    description="Backend agregatora obuwia damskiego w rozmiarach 41–45+",
-    version="2.0.0"
+    description="Backend wielosklepowego agregatora obuwia damskiego 41–45+",
+    version="2.1.0"
 )
 
 app.add_middleware(
@@ -24,6 +24,8 @@ def get_db_connection():
     return psycopg2.connect(DATABASE_URL)
 
 class ShoeOffer(BaseModel):
+    shop_name: str = "Sklep Partnerski"
+    category: str = "Inne"
     brand: str
     model: str
     eu_size: int
@@ -44,8 +46,10 @@ def init_db():
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    CREATE TABLE IF NOT EXISTS offers_v3 (
+    CREATE TABLE IF NOT EXISTS offers_v4 (
         id SERIAL PRIMARY KEY,
+        shop_name TEXT DEFAULT 'Sklep Partnerski',
+        category TEXT DEFAULT 'Inne',
         brand TEXT NOT NULL,
         model TEXT NOT NULL,
         eu_size INTEGER NOT NULL,
@@ -72,7 +76,7 @@ init_db()
 
 @app.get("/")
 def health_check():
-    return {"system": "Orbisys Aggregator", "status": "online", "version": "2.0.0", "db": "PostgreSQL"}
+    return {"system": "Orbisys Aggregator", "status": "online", "version": "2.1.0", "db": "PostgreSQL"}
 
 @app.post("/offers")
 def add_offer(offer: ShoeOffer): # type: ignore
@@ -81,23 +85,23 @@ def add_offer(offer: ShoeOffer): # type: ignore
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    cursor.execute("SELECT id FROM offers_v3 WHERE affiliate_url = %s", (offer.affiliate_url,))
+    cursor.execute("SELECT id FROM offers_v4 WHERE affiliate_url = %s", (offer.affiliate_url,))
     existing = cursor.fetchone()
     
     if existing:
         cursor.execute(
-            "UPDATE offers_v3 SET price_pln = %s, eu_size = %s, insole_cm = %s WHERE id = %s",
-            (offer.price_pln, offer.eu_size, offer.insole_cm, existing[0])
+            "UPDATE offers_v4 SET price_pln = %s, eu_size = %s, insole_cm = %s, category = %s WHERE id = %s",
+            (offer.price_pln, offer.eu_size, offer.insole_cm, offer.category, existing[0])
         )
         conn.commit()
         cursor.close()
         conn.close()
-        return {"message": "Zaktualizowano istniejącą ofertę", "offer": offer} # type: ignore
+        return {"message": "Zaktualizowano ofertę", "offer": offer} # type: ignore
 
     cursor.execute(
-        """INSERT INTO offers_v3 (brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url) 
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-        (offer.brand, offer.model, offer.eu_size, offer.insole_cm, offer.width_type, offer.price_pln, offer.affiliate_url, offer.image_url)
+        """INSERT INTO offers_v4 (shop_name, category, brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url) 
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+        (offer.shop_name, offer.category, offer.brand, offer.model, offer.eu_size, offer.insole_cm, offer.width_type, offer.price_pln, offer.affiliate_url, offer.image_url)
     )
     conn.commit()
     cursor.close()
@@ -109,12 +113,14 @@ def get_offers( # type: ignore
     min_insole: float = 26.5,
     max_price: float = 1000.0,
     eu_size: Optional[int] = None,
-    width_type: Optional[str] = None
+    width_type: Optional[str] = None,
+    category: Optional[str] = None
 ):
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    query = "SELECT brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url FROM offers_v3 WHERE insole_cm >= %s AND price_pln <= %s"
+    query = """SELECT shop_name, category, brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url 
+               FROM offers_v4 WHERE insole_cm >= %s AND price_pln <= %s"""
     params = [min_insole, max_price]
     
     if eu_size is not None:
@@ -123,6 +129,9 @@ def get_offers( # type: ignore
     if width_type is not None:
         query += " AND width_type = %s"
         params.append(width_type) # type: ignore
+    if category is not None:
+        query += " AND category = %s"
+        params.append(category) # type: ignore
         
     cursor.execute(query, params)
     rows = cursor.fetchall()
@@ -131,9 +140,9 @@ def get_offers( # type: ignore
     
     offers = [
         {
-            "brand": r[0], "model": r[1], "eu_size": r[2],
-            "insole_cm": r[3], "width_type": r[4], "price_pln": r[5],
-            "affiliate_url": r[6], "image_url": r[7]
+            "shop_name": r[0], "category": r[1], "brand": r[2], "model": r[3],
+            "eu_size": r[4], "insole_cm": r[5], "width_type": r[6],
+            "price_pln": r[7], "affiliate_url": r[8], "image_url": r[9]
         }
         for r in rows
     ]
@@ -151,19 +160,3 @@ def create_alert(alert: PriceAlert):
     cursor.close()
     conn.close()
     return {"message": f"Alert zapisany dla {alert.user_email}!"}
-
-@app.delete("/offers/deduplicate")
-def deduplicate_offers():
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        DELETE FROM offers_v3 
-        WHERE id NOT IN (
-            SELECT MIN(id) FROM offers_v3 GROUP BY affiliate_url
-        )
-    """)
-    deleted = cursor.rowcount
-    conn.commit()
-    cursor.close()
-    conn.close()
-    return {"message": f"Usunięto {deleted} zduplikowanych ofert."}

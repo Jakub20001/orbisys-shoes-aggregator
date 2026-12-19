@@ -2,6 +2,8 @@
 import { useState, useEffect } from "react";
 
 interface ShoeOffer {
+  shop_name: string;
+  category: string;
   brand: string;
   model: string;
   eu_size: number;
@@ -17,9 +19,9 @@ export default function Home() {
   const [minInsole, setMinInsole] = useState<number>(26.5);
   const [maxPrice, setMaxPrice] = useState<number>(1000);
   const [widthFilter, setWidthFilter] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Stany dla formularza Alertu Cenowego
   const [alertEmail, setAlertEmail] = useState<string>("");
   const [alertInsole, setAlertInsole] = useState<number>(28.5);
   const [alertMaxPrice, setAlertMaxPrice] = useState<number>(400);
@@ -28,9 +30,12 @@ export default function Home() {
   const fetchOffers = async () => {
     setLoading(true);
     try {
-      let url = `https://orbisys-api.onrender.com/offers?min_insole=${minInsole}&max_price=${maxPrice}`;
+      let url = `https://onrender.com{minInsole}&max_price=${maxPrice}`;
       if (widthFilter !== "ALL") {
         url += `&width_type=${encodeURIComponent(widthFilter)}`;
+      }
+      if (categoryFilter !== "ALL") {
+        url += `&category=${encodeURIComponent(categoryFilter)}`;
       }
       const res = await fetch(url);
       const data = await res.json();
@@ -43,13 +48,13 @@ export default function Home() {
 
   useEffect(() => {
     fetchOffers();
-  }, [minInsole, maxPrice, widthFilter]);
+  }, [minInsole, maxPrice, widthFilter, categoryFilter]);
 
   const handleAlertSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAlertStatus("Zapisywanie alertu...");
     try {
-      const res = await fetch("https://orbisys-api.onrender.com/alerts", {
+      const res = await fetch("https://onrender.com", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -67,7 +72,7 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-slate-50 text-slate-900"> 
       <header className="bg-slate-900 text-white py-8 px-6 shadow-md">
         <div className="max-w-5xl mx-auto">
           <span className="text-xs uppercase tracking-widest text-indigo-400 font-semibold">
@@ -77,17 +82,17 @@ export default function Home() {
             Obuwie Damskie 41–45+ | Wyszukiwarka Wkładek
           </h1>
           <p className="text-slate-300 mt-2">
-            Porównuj oferty dużych rozmiarów z wielu sklepów po dokładnej długości wkładki w cm i tęgości.
+            Porównuj oferty dużych rozmiarów z wielu sklepów po dokładnej długości wkładki, kategorii i tęgości.
           </p>
         </div>
       </header>
 
       <section className="max-w-5xl mx-auto px-6 py-8">
-        {/* Panel 3 filtrów */}
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        {/* Panel 4 filtrów */}
+        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-2">
-              Min. długość wkładki: <span className="text-indigo-600">{minInsole} cm</span>
+              Min. wkładka: <span className="text-indigo-600">{minInsole} cm</span>
             </label>
             <input
               type="range"
@@ -117,6 +122,22 @@ export default function Home() {
 
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-2">
+              Kategoria
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="ALL">Wszystkie kategorie</option>
+              <option value="Sneakersy">Sneakersy</option>
+              <option value="Botki">Botki</option>
+              <option value="Czółenka">Czółenka</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-2">
               Tęgość stopy
             </label>
             <select
@@ -131,7 +152,6 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Lista ofert */}
         <h2 className="text-xl font-bold mb-4">
           Dostępne oferty ({offers.length})
         </h2>
@@ -146,7 +166,10 @@ export default function Home() {
                 className="bg-white rounded-xl overflow-hidden shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition"
               >
                 <div>
-                  <div className="h-52 w-full bg-white flex items-center justify-center p-4 border-b border-slate-100">
+                  <div className="h-52 w-full bg-white flex items-center justify-center p-4 border-b border-slate-100 relative">
+                    <span className="absolute top-3 left-3 bg-indigo-50 text-indigo-700 text-xs font-semibold px-2.5 py-0.5 rounded">
+                      {shoe.category}
+                    </span>
                     {shoe.image_url ? (
                       <img
                         src={shoe.image_url}
@@ -169,8 +192,9 @@ export default function Home() {
                     </div>
                     <h3 className="text-lg font-bold mt-1">{shoe.model}</h3>
                     <div className="mt-3 space-y-1 text-sm text-slate-600">
-                      <p>📏 Długość wkładki: <strong>{shoe.insole_cm} cm</strong></p>
+                      <p>📏 Wkładka: <strong>{shoe.insole_cm} cm</strong></p>
                       <p>👟 Tęgość: <strong>{shoe.width_type}</strong></p>
+                      <p className="text-xs text-slate-400 pt-1">Sklep: {shoe.shop_name}</p>
                     </div>
                   </div>
                 </div>
@@ -193,7 +217,7 @@ export default function Home() {
           </div>
         )}
 
-        {/* Sekcja Alertów Cenowych i Dostępności (Punkt 3 specyfikacji) */}
+        {/* Sekcja Alertów Cenowych */}
         <div className="bg-indigo-950 text-white rounded-2xl p-8 shadow-lg">
           <h2 className="text-2xl font-bold">Nie znalazłaś jeszcze idealnego modelu?</h2>
           <p className="text-indigo-200 mt-1 text-sm">
@@ -226,17 +250,16 @@ export default function Home() {
               onChange={(e) => setAlertMaxPrice(parseFloat(e.target.value))}
               className="px-4 py-2.5 rounded-lg bg-white text-slate-900 text-sm focus:outline-none"
             />
+
             <button
               type="submit"
-              className="bg-indigo-500 hover:bg-indigo-400 text-white font-semibold py-2.5 px-6 rounded-lg transition text-sm cursor-pointer"
+              className="bg-indigo-500 hover:bg-indigo-400 text-white font-semibold px-4 py-2.5 rounded-lg transition"
             >
               Ustaw alert cenowy
             </button>
           </form>
 
-          {alertStatus && (
-            <p className="mt-4 text-sm text-emerald-300 font-medium">{alertStatus}</p>
-          )}
+          {alertStatus && <p className="mt-4 text-sm text-indigo-200">{alertStatus}</p>}
         </div>
       </section>
     </main>
