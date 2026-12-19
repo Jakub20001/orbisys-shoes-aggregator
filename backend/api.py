@@ -1,4 +1,6 @@
-import sqlite3
+import os 
+import psycopg2 
+
 from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,7 +9,7 @@ from pydantic import BaseModel
 app = FastAPI(
     title="Orbisys Shoes Aggregator API",
     description="Backend agregatora obuwia damskiego w rozmiarach 41–45+",
-    version="1.2.0"
+    version="2.0.0"
 )
 
 app.add_middleware(
@@ -16,6 +18,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+def get_db_connection():
+    return psycopg2.connect(DATABASE_URL)
+
 
 class ShoeOffer(BaseModel):
     brand: str
@@ -33,7 +42,7 @@ class PriceAlert(BaseModel):
     max_price_pln: float
 
 def init_db():
-    conn = sqlite3.connect("orbisys_shoes.db")
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS offers_v3 (
@@ -63,23 +72,23 @@ init_db()
 
 @app.get("/")
 def health_check():
-    return {"system": "Orbisys Aggregator", "status": "online", "version": "1.2.0"}
+    return {"system": "Orbisys Aggregator", "status": "online", "version": "2.0.0"}
 
 @app.post("/offers")
 def add_offer(offer: ShoeOffer): # type: ignore
     if offer.price_pln <= 0:
         return {"message": "Odrzucono ofertę z ceną 0 zł"}
-    conn = sqlite3.connect("orbisys_shoes.db")
+    conn = get_db_connection()
     cursor = conn.cursor()
     
     # Sprawdzamy, czy ten link produktu już jest w bazie (ochrona przed duplikatami)
-    cursor.execute("SELECT id FROM offers_v3 WHERE affiliate_url = ?", (offer.affiliate_url,))
+    cursor.execute("SELECT id FROM offers_v3 WHERE affiliate_url = %s", (offer.affiliate_url,))
     existing = cursor.fetchone()
     
     if existing:
         # Aktualizujemy tylko cenę i rozmiar, zamiast tworzyć duplikat
         cursor.execute(
-            "UPDATE offers_v3 SET price_pln = ?, eu_size = ?, insole_cm = ? WHERE id = ?",
+            "UPDATE offers_v3 SET price_pln = %s, eu_size = %s, insole_cm = %s WHERE id = %s",
             (offer.price_pln, offer.eu_size, offer.insole_cm, existing[0])
         )
         conn.commit()
@@ -88,7 +97,7 @@ def add_offer(offer: ShoeOffer): # type: ignore
 
     cursor.execute(
         """INSERT INTO offers_v3 (brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url) 
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
         (offer.brand, offer.model, offer.eu_size, offer.insole_cm, offer.width_type, offer.price_pln, offer.affiliate_url, offer.image_url)
     )
     conn.commit()
@@ -102,17 +111,17 @@ def get_offers( # type: ignore
     eu_size: Optional[int] = None,
     width_type: Optional[str] = None
 ):
-    conn = sqlite3.connect("orbisys_shoes.db")
+    conn = get_db_connection()
     cursor = conn.cursor()
     
-    query = "SELECT brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url FROM offers_v3 WHERE insole_cm >= ? AND price_pln <= ?"
+    query = "SELECT brand, model, eu_size, insole_cm, width_type, price_pln, affiliate_url, image_url FROM offers_v3 WHERE insole_cm >= %s AND price_pln <= %s"
     params = [min_insole, max_price]
     
     if eu_size is not None:
-        query += " AND eu_size = ?"
+        query += " AND eu_size = %s"
         params.append(eu_size)
     if width_type is not None:
-        query += " AND width_type = ?"
+        query += " AND width_type = %s"
         params.append(width_type) # type: ignore
         
     cursor.execute(query, params)
@@ -131,10 +140,10 @@ def get_offers( # type: ignore
 
 @app.post("/alerts")
 def create_alert(alert: PriceAlert):
-    conn = sqlite3.connect("orbisys_shoes.db")
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT INTO alerts (user_email, target_insole_cm, max_price_pln) VALUES (?, ?, ?)",
+        "INSERT INTO alerts (user_email, target_insole_cm, max_price_pln) VALUES (%s, %s, %s)",
         (alert.user_email, alert.target_insole_cm, alert.max_price_pln)
     )
     conn.commit()
@@ -144,7 +153,7 @@ def create_alert(alert: PriceAlert):
 # Jednorazowe usunięcie duplikatów, które już są w bazie
 @app.delete("/offers/deduplicate")
 def deduplicate_offers():
-    conn = sqlite3.connect("orbisys_shoes.db")
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
         DELETE FROM offers_v3 
