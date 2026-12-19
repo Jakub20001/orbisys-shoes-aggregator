@@ -75,7 +75,7 @@ def health_check():
     return {"system": "Orbisys Aggregator", "status": "online", "version": "2.0.0", "db": "PostgreSQL"}
 
 @app.post("/offers")
-def add_offer(offer: ShoeOffer):
+def add_offer(offer: ShoeOffer): # type: ignore
     if offer.price_pln <= 0:
         return {"message": "Odrzucono ofertę z ceną 0 zł"}
     conn = get_db_connection()
